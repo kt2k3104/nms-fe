@@ -59,7 +59,7 @@ export default function Home() {
         <div className="mt-8 rounded-xl bg-slate-800 p-5">
           <p className="text-sm text-slate-400">Frontend version</p>
 
-          <p className="mt-1 font-semibold">0.1.0</p>
+          <p className="mt-1 font-semibold">0.1.1</p>
 
           <p className="mt-4 text-sm text-slate-400">Backend endpoint</p>
 
