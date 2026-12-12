@@ -5,7 +5,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
 import { useResource } from "@/lib/use-resource";
 import { API_URL } from "@/lib/api";
-import type { Health } from "@/lib/types";
+import { RealtimeProvider, useRealtime } from "@/lib/realtime";
+import type { Health, Site } from "@/lib/types";
 import { Brand, Button, Icon, Loading, type IconName } from "./ui";
 
 const nav: {
@@ -19,6 +20,10 @@ const nav: {
   { path: "/analytics", label: "Phân tích", icon: "analytics" },
   { path: "/alerts", label: "Cảnh báo", icon: "alerts" },
   { path: "/settings", label: "Cấu hình", icon: "settings" },
+  { path: "/sites", label: "Chi nhánh", icon: "devices" },
+  { path: "/users", label: "Người dùng", icon: "settings" },
+  { path: "/audit-logs", label: "Nhật ký kiểm toán", icon: "analytics" },
+  { path: "/profile", label: "Tài khoản", icon: "settings" },
 ];
 
 export function Workspace({ children }: { children: ReactNode }) {
@@ -37,13 +42,15 @@ export function Workspace({ children }: { children: ReactNode }) {
     );
 
   return (
-    <Shell
-      onSignOut={signOut}
-      name={session.user.full_name}
-      role={session.user.role}
-    >
-      {children}
-    </Shell>
+    <RealtimeProvider key={session.user.id}>
+      <Shell
+        onSignOut={signOut}
+        name={session.user.full_name}
+        role={session.user.role}
+      >
+        {children}
+      </Shell>
+    </RealtimeProvider>
   );
 }
 
@@ -59,6 +66,8 @@ function Shell({
   role: string;
 }) {
   const pathname = usePathname();
+  const { connected: live, site, setSite } = useRealtime();
+  const sites = useResource<Site[]>("/sites", 30000);
   const [mobile, setMobile] = useState(false);
   const health = useResource<Health>("/health", 30000, false);
   const current = nav.find(
@@ -77,30 +86,35 @@ function Shell({
           GIÁM SÁT HẠ TẦNG
         </p>
         <nav aria-label="Điều hướng chính" className="space-y-1.5">
-          {nav.map((n, i) => {
-            const selected = current?.path === n.path;
-            return (
-              <div key={n.path}>
-                {i === 5 && (
-                  <p className="px-3 pb-3 pt-7 text-[10px] font-semibold tracking-[0.17em] text-slate-500">
-                    HỆ THỐNG
-                  </p>
-                )}
-                <Link
-                  aria-current={selected ? "page" : undefined}
-                  onClick={() => setMobile(false)}
-                  href={n.path}
-                  className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium transition ${selected ? "bg-indigo-500/20 text-indigo-200 ring-1 ring-inset ring-indigo-400/20" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}
-                >
-                  <Icon name={n.icon} className="size-5 shrink-0" />
-                  <span className="flex-1">{n.label}</span>
-                  {selected && (
-                    <span className="size-1.5 rounded-full bg-indigo-300" />
+          {nav
+            .filter(
+              (n) =>
+                role === "admin" || !["/users", "/audit-logs"].includes(n.path),
+            )
+            .map((n, i) => {
+              const selected = current?.path === n.path;
+              return (
+                <div key={n.path}>
+                  {i === 5 && (
+                    <p className="px-3 pb-3 pt-7 text-[10px] font-semibold tracking-[0.17em] text-slate-500">
+                      HỆ THỐNG
+                    </p>
                   )}
-                </Link>
-              </div>
-            );
-          })}
+                  <Link
+                    aria-current={selected ? "page" : undefined}
+                    onClick={() => setMobile(false)}
+                    href={n.path}
+                    className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium transition ${selected ? "bg-indigo-500/20 text-indigo-200 ring-1 ring-inset ring-indigo-400/20" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}
+                  >
+                    <Icon name={n.icon} className="size-5 shrink-0" />
+                    <span className="flex-1">{n.label}</span>
+                    {selected && (
+                      <span className="size-1.5 rounded-full bg-indigo-300" />
+                    )}
+                  </Link>
+                </div>
+              );
+            })}
         </nav>
       </div>
       <div className="mt-auto px-4 pb-5 pt-10">
@@ -130,7 +144,11 @@ function Shell({
                 {name}
               </p>
               <p className="text-[11px] text-slate-400">
-                {role === "admin" ? "Quản trị viên" : "Người quan sát"}
+                {role === "admin"
+                  ? "Quản trị viên"
+                  : role === "operator"
+                    ? "Nhân viên vận hành"
+                    : "Người quan sát"}
               </p>
             </div>
             <button
@@ -148,7 +166,7 @@ function Shell({
 
   return (
     <div className="min-h-screen bg-[#f5f7fb]">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col bg-[#111c33] lg:flex">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col overflow-y-auto bg-[#111c33] lg:flex">
         {side}
       </aside>
       {mobile && (
@@ -189,9 +207,27 @@ function Shell({
               <span className="size-1.5 rounded-full bg-indigo-500" />
               {local ? "LOCAL" : "CLOUD"}
             </span>
-            <span className="hidden text-xs text-slate-500 md:block">
-              GMT+7
+            <span
+              className="text-xs text-slate-500"
+              title="Socket.IO và REST fallback"
+            >
+              {live ? "Realtime" : "REST polling"}
             </span>
+            <select
+              aria-label="Phạm vi Site"
+              className="max-w-36 rounded border border-slate-200 p-2 text-xs"
+              value={site}
+              onChange={(e) => setSite(e.target.value)}
+            >
+              <option value="">Mọi Site</option>
+              {sites.data
+                ?.filter((s) => !s.archived_at)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+            </select>
             <Link
               href="/alerts"
               aria-label="Cảnh báo"
@@ -214,7 +250,7 @@ function Shell({
           {children}
           <footer className="mt-10 flex flex-wrap justify-between gap-2 border-t border-slate-200 py-4 text-[11px] text-slate-400">
             <span>NMS · Enterprise Network Monitoring</span>
-            <span>Frontend v0.2.0 · Dữ liệu từ Backend</span>
+            <span>Frontend v0.2.1 · Dữ liệu từ Backend</span>
           </footer>
         </main>
       </div>
