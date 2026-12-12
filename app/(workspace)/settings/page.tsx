@@ -79,7 +79,9 @@ export default function Settings() {
               Vai trò:{" "}
               {session?.user.role === "admin"
                 ? "Quản trị viên"
-                : "Người quan sát"}
+                : session?.user.role === "operator"
+                  ? "Nhân viên vận hành"
+                  : "Người quan sát"}
             </div>
             <Button variant="secondary" icon="logout" onClick={signOut}>
               Đăng xuất

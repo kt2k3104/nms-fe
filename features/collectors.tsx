@@ -1,11 +1,12 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useRealtime } from "@/lib/realtime";
 import { useAuth } from "@/lib/auth";
 import { useResource } from "@/lib/use-resource";
 import { API_URL, idPath, messageOf } from "@/lib/api";
 import { date } from "@/lib/format";
-import type { Collector, Device } from "@/lib/types";
+import type { Collector, Device, Site } from "@/lib/types";
 import {
   Button,
   Card,
@@ -22,20 +23,28 @@ import {
   Stat,
   StatusPill,
   Toggle,
+  Select,
 } from "@/components/ui";
 
 const endpoint = (id: string) => `/collectors/${idPath(id)}`;
 
 function CollectorForm({
   collector,
+  operatorOnly = false,
   onClose,
   onSaved,
 }: {
   collector?: Collector;
+  operatorOnly?: boolean;
   onClose: () => void;
   onSaved: (secret?: { id: string; key: string }) => void;
 }) {
   const { api } = useAuth();
+  const { site } = useRealtime();
+  const sites = useResource<Site[]>("/sites");
+  const [siteId, setSiteId] = useState(
+    collector?.site_id || site || "default-site",
+  );
   const [id, setId] = useState(collector?.id ?? "");
   const [name, setName] = useState(collector?.name ?? "");
   const [poll, setPoll] = useState(collector?.poll_seconds ?? 15);
@@ -50,14 +59,17 @@ function CollectorForm({
 
     try {
       if (collector) {
-        await api(endpoint(id), {
-          method: "PATCH",
-          body: JSON.stringify({
-            name: name.trim(),
-            poll_seconds: poll,
-            enabled,
-          }),
-        });
+        await api(
+          operatorOnly ? `${endpoint(id)}/polling-interval` : endpoint(id),
+          {
+            method: "PATCH",
+            body: JSON.stringify(
+              operatorOnly
+                ? { poll_seconds: poll }
+                : { name: name.trim(), poll_seconds: poll, enabled },
+            ),
+          },
+        );
         onSaved();
       } else {
         const c = await api<
@@ -66,7 +78,12 @@ function CollectorForm({
           }
         >("/collectors", {
           method: "POST",
-          body: JSON.stringify({ id, name: name.trim(), poll_seconds: poll }),
+          body: JSON.stringify({
+            id,
+            name: name.trim(),
+            poll_seconds: poll,
+            site_id: siteId,
+          }),
         });
         onSaved({ id: c.id, key: c.key });
       }
@@ -76,7 +93,6 @@ function CollectorForm({
       setBusy(false);
     }
   }
-
   return (
     <Dialog
       title={collector ? "Chỉnh sửa Collector" : "Đăng ký Collector"}
@@ -86,10 +102,26 @@ function CollectorForm({
     >
       <form className="space-y-4" onSubmit={submit}>
         <fieldset disabled={busy} className="space-y-4">
+          {!collector && (
+            <Field label="Site">
+              <Select
+                value={siteId}
+                onChange={(e) => setSiteId(e.target.value)}
+              >
+                {sites.data
+                  ?.filter((s) => !s.archived_at)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+          )}
           <Field label="Collector ID">
             <Input
               required
-              disabled={!!collector || busy}
+              disabled={!!collector || busy || operatorOnly}
               maxLength={80}
               pattern="[A-Za-z0-9_\-]+"
               value={id}
@@ -100,6 +132,7 @@ function CollectorForm({
           <Field label="Tên Collector">
             <Input
               required
+              disabled={operatorOnly}
               maxLength={100}
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -120,7 +153,7 @@ function CollectorForm({
               onChange={(e) => setPoll(Number(e.target.value))}
             />
           </Field>
-          {collector && (
+          {collector && !operatorOnly && (
             <Toggle
               checked={enabled}
               onChange={setEnabled}
@@ -217,10 +250,10 @@ function SecretDialog({
     </Dialog>
   );
 }
-
 export function Collectors() {
   const { api, session } = useAuth();
   const admin = session?.user.role === "admin";
+  const canOperate = admin || session?.user.role === "operator";
   const data = useResource<Collector[]>("/collectors", 15000);
   const devices = useResource<Device[]>("/devices", 15000);
   const [form, setForm] = useState<{
@@ -396,25 +429,27 @@ export function Collectors() {
                       </span>
                     )}
                   </div>
-                  {admin && (
+                  {canOperate && (
                     <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
                       <Button
                         variant="secondary"
                         icon="edit"
                         onClick={() => setForm({ collector: c })}
                       >
-                        Cấu hình
+                        {admin ? "Cấu hình" : "Chu kỳ polling"}
                       </Button>
-                      <Button
-                        variant="secondary"
-                        icon="key"
-                        onClick={() => {
-                          setError("");
-                          setRotate(c);
-                        }}
-                      >
-                        Rotate key
-                      </Button>
+                      {admin && (
+                        <Button
+                          variant="secondary"
+                          icon="key"
+                          onClick={() => {
+                            setError("");
+                            setRotate(c);
+                          }}
+                        >
+                          Rotate key
+                        </Button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -442,6 +477,7 @@ export function Collectors() {
       </div>
       {form && (
         <CollectorForm
+          operatorOnly={!admin}
           collector={form.collector}
           onClose={() => setForm(null)}
           onSaved={(s) => {

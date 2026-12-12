@@ -29,7 +29,7 @@ import {
 
 export function Alerts() {
   const { api, session } = useAuth();
-  const admin = session?.user.role === "admin";
+  const canAck = ["admin", "operator"].includes(session?.user.role ?? "");
   const [status, setStatus] = useState("all");
   const [device, setDevice] = useState("");
   const [offset, setOffset] = useState(0);
@@ -237,7 +237,7 @@ export function Alerts() {
                   </div>
                 </Td>
                 <Td>
-                  {admin && a.status === "OPEN" ? (
+                  {canAck && a.status === "OPEN" ? (
                     <Button
                       variant="secondary"
                       icon="check"

@@ -156,11 +156,13 @@ function DeviceForm({
               onChange={(e) => set("collector_id", e.target.value)}
             >
               <option value="">Chọn Collector</option>
-              {collectors.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.id})
-                </option>
-              ))}
+              {collectors
+                .filter((c) => !device || c.site_id === device.site_id)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.site_id} · {c.id})
+                  </option>
+                ))}
             </Select>
           </Field>
           <Field label="Nguồn dữ liệu">
@@ -246,6 +248,7 @@ function DeviceForm({
 export function Devices() {
   const { api, session } = useAuth();
   const admin = session?.user.role === "admin";
+  const canOperate = admin || session?.user.role === "operator";
   const [archived, setArchived] = useState(false);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
@@ -288,7 +291,9 @@ export function Devices() {
       await api(
         action === "restore"
           ? `${endpoint(device.id)}/restore`
-          : endpoint(device.id),
+          : action === "toggle"
+            ? `${endpoint(device.id)}/monitoring-status`
+            : endpoint(device.id),
         action === "archive"
           ? { method: "DELETE" }
           : action === "restore"
@@ -479,27 +484,31 @@ export function Devices() {
                       >
                         <Icon name="eye" className="size-4" />
                       </Link>
-                      {admin &&
+                      {canOperate &&
                         (d.archived_at ? (
-                          <Button
-                            variant="secondary"
-                            onClick={() => {
-                              setError("");
-                              setConfirm({ device: d, action: "restore" });
-                            }}
-                          >
-                            Khôi phục
-                          </Button>
+                          admin && (
+                            <Button
+                              variant="secondary"
+                              onClick={() => {
+                                setError("");
+                                setConfirm({ device: d, action: "restore" });
+                              }}
+                            >
+                              Khôi phục
+                            </Button>
+                          )
                         ) : (
                           <>
-                            <Button
-                              variant="ghost"
-                              title="Chỉnh sửa"
-                              aria-label={`Sửa ${d.name}`}
-                              icon="edit"
-                              onClick={() => setForm({ device: d })}
-                              className="!p-2"
-                            />
+                            {admin && (
+                              <Button
+                                variant="ghost"
+                                title="Chỉnh sửa"
+                                aria-label={`Sửa ${d.name}`}
+                                icon="edit"
+                                onClick={() => setForm({ device: d })}
+                                className="!p-2"
+                              />
+                            )}
                             <Button
                               variant="ghost"
                               title={d.enabled ? "Tạm dừng" : "Bật giám sát"}
@@ -513,17 +522,19 @@ export function Devices() {
                               }}
                               className="!p-2"
                             />
-                            <Button
-                              variant="ghost"
-                              title="Archive"
-                              aria-label={`Archive ${d.name}`}
-                              icon="archive"
-                              onClick={() => {
-                                setError("");
-                                setConfirm({ device: d, action: "archive" });
-                              }}
-                              className="!p-2 text-rose-600"
-                            />
+                            {admin && (
+                              <Button
+                                variant="ghost"
+                                title="Archive"
+                                aria-label={`Archive ${d.name}`}
+                                icon="archive"
+                                onClick={() => {
+                                  setError("");
+                                  setConfirm({ device: d, action: "archive" });
+                                }}
+                                className="!p-2 text-rose-600"
+                              />
+                            )}
                           </>
                         ))}
                     </div>
