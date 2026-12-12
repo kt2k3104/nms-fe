@@ -186,3 +186,90 @@ test("missing API URL fails explicitly", async () => {
     process.env.NEXT_PUBLIC_API_URL = prev;
   }
 });
+
+const { parseSession, fromResponse, RefreshFlight } = load("lib/session.ts");
+
+test("old storage and malformed refresh session are not restored", () => {
+  assert.equal(parseSession("old-token"), null);
+  assert.equal(parseSession('{"token":"x"}'), null);
+  assert.equal(parseSession(null), null);
+  assert.throws(
+    () => fromResponse({ data: { access_token: "x", user: { id: 1 } } }),
+    /Backend/,
+  );
+});
+
+test("new session persists both tokens, rejects corrupt data", () => {
+  const session = fromResponse({
+    data: { access_token: "a", refresh_token: "r", user: { id: 1 } },
+  });
+  assert.deepEqual(parseSession(JSON.stringify(session)), session);
+});
+
+test("concurrent refresh calls share one request, new generation does not share old request", async () => {
+  const f = new RefreshFlight();
+  let count = 0;
+  const task = async () => {
+    count++;
+    return { token: "a", refreshToken: "r", user: { id: 1 } };
+  };
+  const a = f.run(1, task),
+    b = f.run(1, task);
+  assert.equal(a, b);
+  await Promise.all([a, b]);
+  assert.equal(count, 1);
+  await f.run(2, task);
+  assert.equal(count, 2);
+});
+
+test("failed refresh clears single-flight", async () => {
+  const f = new RefreshFlight();
+  await assert.rejects(
+    f.run(1, async () => {
+      throw Error("failed");
+    }),
+    /failed/,
+  );
+  assert.equal((await f.run(1, async () => ({ token: "new" }))).token, "new");
+});
+
+const livePolicy = load("lib/realtime-policy.ts");
+
+test("site filter preserves existing query and does not rewrite detail or global rules", () => {
+  assert.equal(
+    livePolicy.sitePath("/alerts?limit=25&status=open", "lab-a"),
+    "/alerts?limit=25&status=open&site_id=lab-a",
+  );
+  assert.equal(
+    livePolicy.sitePath("/devices/d/metrics?limit=60", "lab-a"),
+    "/devices/d/metrics?limit=60",
+  );
+  assert.equal(livePolicy.sitePath("/alert-rules", "lab-a"), "/alert-rules");
+  assert.equal(livePolicy.sitePath(null, "lab-a"), null);
+});
+
+test("realtime invalidates only relevant REST resource and filtered site", () => {
+  const a = [{ kind: "metrics.updated", site_id: "a" }];
+  assert.equal(livePolicy.affected("/devices", a, "a"), true);
+  assert.equal(livePolicy.affected("/devices", a, "b"), false);
+  assert.equal(livePolicy.affected("/devices/d/metrics", a, "b"), true);
+  assert.equal(livePolicy.affected("/collectors", a, ""), true);
+  assert.equal(livePolicy.affected("/users", a, ""), false);
+  assert.equal(livePolicy.affected("/alerts", a, ""), false);
+  assert.equal(
+    livePolicy.affected(
+      "/alerts",
+      [{ kind: "alerts.updated", site_id: "a" }],
+      "",
+    ),
+    true,
+  );
+});
+
+test("specific alert lifecycle events invalidate alert lists", () => {
+  for (const kind of ["alert.created", "alert.acknowledged", "alert.resolved"])
+    assert.equal(
+      livePolicy.affected("/alerts", [{ kind, site_id: "a" }], "a"),
+      true,
+    );
+});
