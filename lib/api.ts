@@ -112,3 +112,15 @@ export function query(
 
 export const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : "Có lỗi xảy ra.";
+
+export const refreshSession = (refresh_token: string) =>
+  request<LoginResponse>("/auth/refresh", undefined, {
+    method: "POST",
+    body: JSON.stringify({ refresh_token }),
+  });
+
+export const revokeSession = (refresh_token: string) =>
+  request<{ success: boolean }>("/auth/logout", undefined, {
+    method: "POST",
+    body: JSON.stringify({ refresh_token }),
+  });

@@ -3,6 +3,8 @@ export type User = {
   email: string;
   role: string;
   full_name: string;
+  username?: string;
+  status?: string;
 };
 
 export type LoginResponse = {
@@ -10,6 +12,8 @@ export type LoginResponse = {
   message: string;
   data: {
     access_token: string;
+    refresh_token: string;
+    expires_in: number;
     user: User;
   };
 };
@@ -65,6 +69,7 @@ export type Sample = {
 };
 
 export type Device = {
+  site_id: string;
   id: string;
   name: string;
   host: string;
@@ -97,6 +102,7 @@ export type DeviceInput = Pick<
 };
 
 export type Collector = {
+  site_id: string;
   id: string;
   name: string;
   enabled: boolean;
@@ -177,4 +183,12 @@ export type Analytics = {
   series: (Summary & {
     bucket_start: string;
   })[];
+};
+
+export type Site = {
+  id: string;
+  name: string;
+  location: string;
+  description: string;
+  archived_at: string | null;
 };
