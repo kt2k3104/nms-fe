@@ -1,3 +1,7 @@
+## v0.2.1 — realtime and administration source patch
+
+See [docs/REALTIME-V021.md](docs/REALTIME-V021.md) for installation, acceptance and limitations.
+
 # NMS Frontend v0.2.0
 
 Giao diện Web cho đồ án “Nghiên cứu và xây dựng hệ thống giám sát, phân tích và cảnh báo hạ tầng mạng doanh nghiệp ứng dụng công nghệ Web và điện toán đám mây”. Tương thích API Backend v0.2.0 và Collector v0.3.0 (Managed Mode). Dữ liệu hiển thị lấy từ Backend, không có mock/demo data trong ứng dụng.
